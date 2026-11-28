@@ -1,10 +1,8 @@
-# CS184/284A Fall 2026 Homework 4 Write-Up
+# CS 184 Homework 4 · Cloth Simulation
 
-This is the starter repository for the public Homework 4 write-up website.
+Ian Yang · UC Berkeley · Fall 2026
 
-- Edit `index.html` with your names, links, explanations, and results.
-- Add result images under `assets/` and reference them with relative paths.
-- Repo184 enables GitHub Pages from the repository root automatically.
-- Follow the course homework instructions for the required content and Gradescope submission.
+- [GitHub Pages write-up](https://cal-cs184-student.github.io/hw4-ian-cs184-writeup/)
+- [Assignment deliverables](https://cs184.eecs.berkeley.edu/fa26/hw/hw4/deliverables/)
 
-The generated student repository and website are public. Do not commit assignment code, credentials, solutions for other assignments, or other private material here.
+The report is served from `index.html` at the repository root. This public repository contains the write-up and its rendered evidence. Assignment source code is kept in the separate private repository.

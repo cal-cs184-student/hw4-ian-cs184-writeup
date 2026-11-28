@@ -1,109 +1,398 @@
-<html>
-	<head>
-		<script src='https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.4/MathJax.js?config=default'></script>
-		<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
-		<style>
-			h1 {
-				text-align: center;
-			}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102739">
+  <meta name="description" content="Ian Yang’s UC Berkeley CS 184 Homework 4 write-up on cloth simulation, collision handling, and real-time GLSL shaders.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Cloth Simulation · CS 184 Homework 4 · Ian Yang">
+  <meta property="og:description" content="A mass-spring cloth simulator with numerical integration, collision handling, and GLSL materials.">
+  <meta property="og:url" content="https://cal-cs184-student.github.io/hw4-ian-cs184-writeup/">
+  <meta property="og:image" content="https://cal-cs184-student.github.io/hw4-ian-cs184-writeup/assets/clothsim.png">
+  <title>Cloth Simulation · CS 184 Homework 4 · Ian Yang</title>
+  <link rel="canonical" href="https://cal-cs184-student.github.io/hw4-ian-cs184-writeup/">
+  <link rel="stylesheet" href="styles.css">
+  <script src="script.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main">Skip to write-up</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="header-main">
+        <a class="brand" href="#top" aria-label="Ian Yang, back to top">
+          <span class="monogram" aria-hidden="true">IY<span>.</span></span>
+          <span>CS 184 <span class="brand-divider">/</span> Computer Graphics &amp; Imaging</span>
+        </a>
+        <a class="assignment-link" href="https://cs184.eecs.berkeley.edu/fa26/hw/hw4/">Assignment <span aria-hidden="true">↗</span></a>
+      </div>
+      <nav class="public-links" aria-label="Public links">
+        <div><span>Webpage</span><a href="https://cal-cs184-student.github.io/hw4-ian-cs184-writeup/">https://cal-cs184-student.github.io/hw4-ian-cs184-writeup/</a></div>
+        <div><span>Repository</span><a href="https://github.com/cal-cs184-student/hw4-ian-cs184-writeup">https://github.com/cal-cs184-student/hw4-ian-cs184-writeup</a></div>
+      </nav>
+    </div>
+  </header>
 
-			.container {
-				margin: 0 auto;
-				padding: 60px 20%;
-			}
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-inner">
+        <div class="hero-copy">
+          <p class="hero-course">UC Berkeley <span aria-hidden="true">·</span> Fall 2026</p>
+          <p class="hero-assignment">Homework 4</p>
+          <h1 id="hero-title">Cloth <em>Simulation</em></h1>
+          <p class="hero-author">Ian Yang</p>
+        </div>
+        <figure class="hero-figure">
+          <div class="hero-image"><img src="assets/clothsim.png" alt="Cloth draped over a sphere with green, blue, and purple normal shading" width="4720" height="1464" fetchpriority="high"></div>
+        </figure>
+      </div>
+    </section>
 
-			figure {
-				text-align: center;
-			}
+    <div class="layout">
+      <aside class="sidebar" aria-label="Write-up contents">
+        <nav aria-label="On this page">
+          <p class="sidebar-label">On this page</p>
+          <ul>
+            <li><a href="#overview" aria-current="location">Overview</a></li>
+            <li><a href="#part-1"><span aria-hidden="true">1</span> Masses and springs</a></li>
+            <li><a href="#part-2"><span aria-hidden="true">2</span> Numerical integration</a></li>
+            <li><a href="#part-3"><span aria-hidden="true">3</span> Object collisions</a></li>
+            <li><a href="#part-4"><span aria-hidden="true">4</span> Self-collisions</a></li>
+            <li><a href="#part-5"><span aria-hidden="true">5</span> Shaders</a></li>
+          </ul>
+        </nav>
+      </aside>
 
-			img {
-				display: inline-block;
-			}
+      <article class="writeup" aria-label="Homework 4 write-up">
+        <section id="overview" class="section overview" aria-labelledby="overview-title">
+          <div class="section-head"><h2 id="overview-title">Overview</h2></div>
+          <div class="section-body">
+            <p class="lead">I built a real-time cloth simulator from a grid of masses and springs. Verlet integration advances the cloth under gravity, while collision responses keep it above planes, draped over spheres, and separated at folds. GLSL shaders render the resulting mesh with lighting, texture, relief, and reflections.</p>
+            <p>What surprised me was how clearly the experiments separated motion from appearance. Changing stiffness, density, and damping changed how the cloth fell and settled. Rendering the same surface with bump and displacement mapping made the distinction between changing its lighting and moving its geometry visible at the silhouette.</p>
+          </div>
+        </section>
+        <section id="part-1" class="section" aria-labelledby="part-1-title">
+          <div class="section-head">
+            <p class="section-kicker">Part 1</p>
+            <h2 id="part-1-title">Masses and springs</h2>
+          </div>
+          <div class="section-body">
+            <p>I built a 50 × 50 grid of point masses for <code>scene/pinned2.json</code>, with two corners fixed along one edge. Structural springs connect immediate neighbors along the rows and columns, shearing springs cross each cell diagonally, and bending springs span two grid intervals along each axis. I used boundary checks and added each spring once.</p>
+            <div class="figure-grid cols-3">
+              <figure>
+                <a class="figure-media" href="assets/part1/Without%20Shearing%20Constraints.png"><img src="assets/part1/Without%20Shearing%20Constraints.png" alt="Oblique wireframe of two-corner-pinned cloth showing a rectangular grid of axis-aligned springs" width="1013" height="787" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Without shearing</strong><span>Structural and bending springs follow the grid axes.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media" href="assets/part1/Only%20Shearing%20Constraints.png"><img src="assets/part1/Only%20Shearing%20Constraints.png" alt="Oblique wireframe of two-corner-pinned cloth with diagonal springs crossing each grid cell" width="1010" height="788" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Only shearing</strong><span>Diagonal connections form an X in each cell.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media" href="assets/part1/All%20Constraints.png"><img src="assets/part1/All%20Constraints.png" alt="Oblique wireframe of two-corner-pinned cloth with both axis-aligned and diagonal springs" width="1011" height="743" loading="lazy" decoding="async"></a>
+                <figcaption><strong>All constraints</strong><span>The full lattice combines the axis-aligned and diagonal springs.</span></figcaption>
+              </figure>
+            </div>
+          </div>
+        </section>
 
-			body {
-				font-family: 'Inter', sans-serif;
-			}
-		</style>
-	</head>
-	<body>
-		<div class="container">
-		<h1>CS184/284A Fall 2026 Homework 4 Write-Up</h1>
-		<div style="text-align: center;">Names: </div>
+        <section id="part-2" class="section" aria-labelledby="part-2-title">
+          <div class="section-head">
+            <p class="section-kicker">Part 2</p>
+            <h2 id="part-2-title">Simulation via numerical integration</h2>
+          </div>
+          <div class="section-body">
+            <p>At each substep I add gravity and the forces from enabled springs, divide the total force by each point mass, and update unpinned positions with Verlet integration. The update uses the current and previous positions to estimate motion, then scales that displacement by the damping factor. A final correction keeps each spring at or below 110% of its rest length. I varied one parameter at a time in the two-pin scene, using <var>k<sub>s</sub></var> = 5,000 N/m, density 15 g/cm², and damping 0.2% as the baseline.</p>
 
-		<br>
+            <h3>Spring stiffness</h3>
+            <p>At 500 N/m, the springs give more as the free edge drops and swings, and the hanging cloth shows more distortion through the middle and across the lower edge. At 50,000 N/m, stronger restoring forces resist stretch throughout the fall. The resting cloth has a shallower curve between the pins and retains more of its rectangular shape.</p>
+            <div class="figure-grid cols-3">
+              <figure>
+                <a class="figure-media" href="assets/part2/density15_ks500.png"><img src="assets/part2/density15_ks500.png" alt="Hanging cloth wireframe with low stiffness, bowed top edge and curved lower edge" width="1010" height="783" loading="lazy" decoding="async"></a>
+                <figcaption><strong>500 N/m</strong><span>The low-stiffness cloth shows greater distortion as it hangs.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media" href="assets/part2/density15_ks5000.png"><img src="assets/part2/density15_ks5000.png" alt="Default hanging cloth wireframe with a sagging top edge and a nearly level lower edge" width="1010" height="779" loading="lazy" decoding="async"></a>
+                <figcaption><strong>5,000 N/m · Default</strong><span>The baseline for both stiffness and density.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media" href="assets/part2/density15_ks50000.png"><img src="assets/part2/density15_ks50000.png" alt="High-stiffness cloth wireframe hanging in a nearly rectangular shape with a shallow top curve" width="1012" height="787" loading="lazy" decoding="async"></a>
+                <figcaption><strong>50,000 N/m</strong><span>The upper edge retains a much shallower sag.</span></figcaption>
+              </figure>
+            </div>
 
-		Link to webpage: (TODO) <a href="https://cs184.eecs.berkeley.edu/fa26">cs184.eecs.berkeley.edu/fa26</a>
+            <h3>Density</h3>
+            <p>At 1 g/cm², the springs resist deformation more effectively relative to the weight of the cloth. As the free edge swings down, the sheet stays closer to its original shape and hangs with a shallow top curve. At 100 g/cm², the same springs support more weight, producing more sag as the cloth falls and a deeper bow between the pins at rest.</p>
+            <div class="figure-grid cols-3">
+              <figure>
+                <a class="figure-media" href="assets/part2/density1_ks5000.png"><img src="assets/part2/density1_ks5000.png" alt="Low-density cloth hangs in a regular grid with little sag between the upper pins" width="1009" height="783" loading="lazy" decoding="async"></a>
+                <figcaption><strong>1 g/cm²</strong><span>The lightweight cloth retains a shallow curve between the pins.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media" href="assets/part2/density15_ks5000.png"><img src="assets/part2/density15_ks5000.png" alt="Default-density wireframe with moderate sag between the two pins" width="1010" height="779" loading="lazy" decoding="async"></a>
+                <figcaption><strong>15 g/cm² · Default</strong><span>The upper edge sags more than at 1 g/cm² and less than at 100 g/cm².</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media" href="assets/part2/density100_ks5000.png"><img src="assets/part2/density100_ks5000.png" alt="High-density cloth wireframe with a deeply bowed top between fixed corners and a curved bottom edge" width="1013" height="785" loading="lazy" decoding="async"></a>
+                <figcaption><strong>100 g/cm²</strong><span>The heavier cloth shows more sag and a curved lower edge.</span></figcaption>
+              </figure>
+            </div>
 
-		<br>
+            <h3 class="print-page">Damping</h3>
+            <p>With 0.057% damping, the free edge swings well past its eventual resting position and rebounds several times. At the default 0.2%, that motion fades sooner. At 0.89%, the cloth falls more slowly and smoothly, like a feather. The free edge settles into its hanging position without a visible bounce. The runs reach similar hanging shapes because the damping term vanishes as the cloth comes to rest.</p>
+            <div class="figure-grid cols-3">
+              <figure>
+                <a class="figure-media recording-still" href="assets/part2/damping-low.png"><img src="assets/part2/damping-low.png" alt="Low-damping wireframe with the free edge curled upward during a strong rebound" width="780" height="720" loading="lazy" decoding="async"></a>
+                <video class="damping-recording" src="assets/part2/0.057%20damp.mp4" poster="assets/part2/damping-low.png" controls preload="none" playsinline aria-label="Cloth simulation at 0.057% damping">
+                  <a href="assets/part2/0.057%20damp.mp4">Download the 0.057% damping recording</a>
+                </video>
+                <figcaption><strong>0.057%</strong><span>The free edge curls upward on the rebound.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media recording-still" href="assets/part2/damping-default.png"><img src="assets/part2/damping-default.png" alt="Default-damping cloth wireframe with straight sides and a nearly level free edge after the first swings" width="780" height="720" loading="lazy" decoding="async"></a>
+                <video class="damping-recording" src="assets/part2/0.2%20damp.mp4" poster="assets/part2/damping-default.png" controls preload="none" playsinline aria-label="Cloth simulation at 0.2% damping">
+                  <a href="assets/part2/0.2%20damp.mp4">Download the 0.2% damping recording</a>
+                </video>
+                <figcaption><strong>0.2% · Default</strong></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media recording-still" href="assets/part2/damping-high.png"><img src="assets/part2/damping-high.png" alt="High-damping cloth hangs with a gently flared lower edge during its gradual descent" width="780" height="720" loading="lazy" decoding="async"></a>
+                <video class="damping-recording" src="assets/part2/0.89%20damp.mp4" poster="assets/part2/damping-high.png" controls preload="none" playsinline aria-label="Cloth simulation at 0.89% damping">
+                  <a href="assets/part2/0.89%20damp.mp4">Download the 0.89% damping recording</a>
+                </video>
+                <figcaption><strong>0.89%</strong><span>The cloth falls more slowly and smoothly, like a feather.</span></figcaption>
+              </figure>
+            </div>
 
-		Link to GitHub repository: (TODO) <a href="https://cs184.eecs.berkeley.edu/fa26">cs184.eecs.berkeley.edu/fa26</a>
+            <h3>Four pinned corners at rest</h3>
+            <div class="figure-grid cols-2 resting-pair">
+              <figure>
+                <a class="figure-media" href="assets/part2/pinned4.png"><img src="assets/part2/pinned4.png" alt="Normal-shaded green cloth held at four raised corners with the center sagging under gravity" width="1100" height="782" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Shaded view</strong><span><code>scene/pinned4.json</code> at rest with 5,000 N/m, 15 g/cm², and 0.2% damping.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media" href="assets/part2/pinned4_wireFrame.png"><img src="assets/part2/pinned4_wireFrame.png" alt="Wireframe of cloth sagging between four fixed corners" width="1314" height="746" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Wireframe view</strong><span>The lattice traces the sag between the four pinned corners.</span></figcaption>
+              </figure>
+            </div>
+          </div>
+        </section>
 
-		<figure>
-			<img src="assets/clothsim.png" alt="Cloth draped over sphere" style="width:70%"/>
-			<figcaption>You can add images with captions!</figcaption>
-		</figure>
+        <section id="part-3" class="section" aria-labelledby="part-3-title">
+          <div class="section-head">
+            <p class="section-kicker">Part 3</p>
+            <h2 id="part-3-title">Handling collisions with other objects</h2>
+          </div>
+          <div class="section-body">
+            <p>After Verlet integration, I test each unpinned point mass against the scene’s collision objects. For a sphere, I compare the point’s distance from the center with the radius. A point inside or on the sphere is projected radially onto the surface. I update its position by applying the correction from the previous position toward that surface point, scaled by <var>1 − friction</var>.</p>
 
-		<!--
-		We've already added one heading per part, to make your write-up as navigable when grading. Please fit your write-up within these sections!
-		-->
+            <h3>Cloth resting on a sphere</h3>
+            <p>In <code>scene/sphere.json</code>, low stiffness lets the cloth wrap closely around the sphere and form narrow folds. The default run has a wider skirt and longer, smoother folds. At 50,000 N/m, the sides flare farther out, and the cloth hangs in fewer, broader folds.</p>
+            <div class="figure-grid cols-3">
+              <figure>
+                <a class="figure-media" href="assets/part3/ks500.png"><img src="assets/part3/ks500.png" alt="Shaded cloth at 500 newtons per meter wraps closely around a sphere with several narrow vertical folds" width="1013" height="785" loading="lazy" decoding="async"></a>
+                <figcaption><strong>500 N/m</strong><span>The lower edge hangs close to the sphere.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media" href="assets/part3/ks5000.png"><img src="assets/part3/ks5000.png" alt="Shaded cloth at the default stiffness hangs around a sphere with a wider skirt and smooth vertical folds" width="1009" height="785" loading="lazy" decoding="async"></a>
+                <figcaption><strong>5,000 N/m · Default</strong><span>The skirt opens outward as it drapes.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media" href="assets/part3/ks50000.png"><img src="assets/part3/ks50000.png" alt="Shaded cloth at 50000 newtons per meter arches over a sphere with broad folds and flared sides" width="1014" height="790" loading="lazy" decoding="async"></a>
+                <figcaption><strong>50,000 N/m</strong><span>The perimeter flares outward with broader folds.</span></figcaption>
+              </figure>
+            </div>
 
-		<h2>Overview</h2>
-		Give a high-level overview of what you implemented in this homework. Think about what you've built as a whole. Share your thoughts on what interesting things you've learned from completing the homework.
+            <h3>Cloth resting on a plane</h3>
+            <p>For a plane, I take the dot product of its normal with the vector from a point on the plane to each of the current and previous positions. Opposite signed distances indicate a crossing. I project the current position onto the plane, offset it slightly along the normal toward the side it came from, and scale the correction from the previous position by <var>1 − friction</var>. Repeated contact and damping let the cloth settle onto the plane.</p>
+            <div class="figure-grid cols-2 resting-pair">
+              <figure>
+                <a class="figure-media" href="assets/part3/plane-shaded.png"><img src="assets/part3/plane-shaded.png" alt="Cyan cloth lies flat on a gray plane under Blinn–Phong shading" width="1024" height="800" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Shaded view</strong></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media" href="assets/part3/Plane%20Collision.png"><img src="assets/part3/Plane%20Collision.png" alt="Wireframe showing the cloth lattice spread flat on the plane" width="1012" height="788" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Wireframe view</strong><span>The cloth grid lies flat after contact with the plane.</span></figcaption>
+              </figure>
+            </div>
+          </div>
+        </section>
+        <section id="part-4" class="section" aria-labelledby="part-4-title">
+          <div class="section-head">
+            <p class="section-kicker">Part 4</p>
+            <h2 id="part-4-title">Handling self-collisions</h2>
+          </div>
+          <div class="section-body">
+            <h3>Spatial hashing and contact</h3>
+            <p>I rebuild a spatial hash after integrating the point masses at each simulation substep. The cloth dimensions and point-mass resolution set the size of each 3D cell. For each unpinned mass, I compare it with the other masses in its cell. A pair closer than twice the cloth thickness contributes a correction pointing away from the neighbor, with magnitude equal to the separation deficit. I average the corrections and divide by the number of substeps before moving the mass.</p>
+            <h3>From first contact to the settled cloth</h3>
+            <div class="figure-grid cols-3">
+              <figure>
+                <a class="figure-media" href="assets/part4/early.png"><img src="assets/part4/early.png" alt="An almost vertical cloth with its lower edge curling against the green plane" width="905" height="673" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Initial self-contact</strong><span>The lower edge hits the plane and curls back toward the falling sheet.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media" href="assets/part4/Intermediate.png"><img src="assets/part4/Intermediate.png" alt="A descending cloth sheet with several closely spaced purple folds at its base" width="810" height="673" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Folding</strong><span>Several folds collect at the base while the upper sheet is still falling.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media" href="assets/part4/Final.png"><img src="assets/part4/Final.png" alt="The cloth lies in a mostly flat layered heap on the green plane" width="894" height="511" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Near rest</strong><span>The sheet lies mostly flat, with a raised fold where layers overlap.</span></figcaption>
+              </figure>
+            </div>
+            <div class="self-collision-experiments">
+              <div>
+                <h3>Density</h3>
+                <p>At density 1, the lower edge curls into a broad flap and the upper sheet stays relatively smooth. At density 50, the base gathers into a tighter series of wrinkles as the sheet comes down. Increasing the point masses increases their weight relative to the restoring force of a spring at the same extension.</p>
+                <div class="figure-grid cols-2">
+                  <figure>
+                    <a class="figure-media" href="assets/part4/density%20%3D%201.png"><img src="assets/part4/density%20%3D%201.png" alt="Lower-density cloth with a broad purple flap at first contact" width="978" height="775" loading="lazy" decoding="async"></a>
+                    <figcaption><strong>Density = 1</strong><span>A wide fold forms along the lower edge.</span></figcaption>
+                  </figure>
+                  <figure>
+                    <a class="figure-media" href="assets/part4/density%20%3D%2050.png"><img src="assets/part4/density%20%3D%2050.png" alt="Higher-density cloth with several closely packed wrinkles near the plane" width="877" height="654" loading="lazy" decoding="async"></a>
+                    <figcaption><strong>Density = 50</strong><span>The base gathers into several smaller folds.</span></figcaption>
+                  </figure>
+                </div>
+              </div>
+              <div>
+                <h3>Spring stiffness</h3>
+                <p>At <code>ks = 500</code>, the weaker springs let the falling cloth buckle into many small wrinkles. At <code>ks = 50000</code>, the springs resist the same deformation more strongly. The upper sheet keeps a straighter edge and the lower section bends in a larger, smoother fold.</p>
+                <div class="figure-grid cols-2">
+                  <figure>
+                    <a class="figure-media" href="assets/part4/ks%20%3D%20500.png"><img src="assets/part4/ks%20%3D%20500.png" alt="Low-stiffness cloth showing many fine horizontal ripples near the lower edge" width="910" height="638" loading="lazy" decoding="async"></a>
+                    <figcaption><strong><code>ks = 500</code></strong><span>Fine ripples spread above the contact region.</span></figcaption>
+                  </figure>
+                  <figure>
+                    <a class="figure-media" href="assets/part4/ks%20%3D%2050000.png"><img src="assets/part4/ks%20%3D%2050000.png" alt="High-stiffness cloth with a straight top edge and a broad purple bend at its base" width="785" height="654" loading="lazy" decoding="async"></a>
+                    <figcaption><strong><code>ks = 50000</code></strong><span>The lower section rolls into a broad fold.</span></figcaption>
+                  </figure>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
 
-		<h2>Part 1: Masses and springs</h2>
-		Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.
+        <section id="part-5" class="section" aria-labelledby="part-5-title">
+          <div class="section-head">
+            <p class="section-kicker">Part 5</p>
+            <h2 id="part-5-title">Shaders</h2>
+          </div>
+          <div class="section-body">
+            <div class="shader-intro">
+              <div>
+                <h3>Vertex and fragment shaders</h3>
+                <p>A shader program is code that runs in parallel on the GPU. In my renderer, the vertex shader transforms each vertex into clip space and passes along data such as position, normal, and UV coordinates. Rasterization interpolates those values across each triangle. The fragment shader uses them to compute the color of each covered fragment from the light, camera, and material.</p>
+              </div>
+              <div class="figure-grid cols-1">
+                <figure>
+                  <a class="figure-media shader-cloth" href="assets/part5/part5%2Ctask1.png"><img src="assets/part5/part5%2Ctask1.png" alt="Gray cloth lit by the standalone diffuse shader, with shading along its folds" width="1007" height="793" loading="lazy" decoding="async"></a>
+                  <figcaption><strong>Standalone diffuse shader</strong><span>The interpolated normals control how brightly each fold is lit.</span></figcaption>
+                </figure>
+              </div>
+            </div>
+            <h3>Blinn–Phong lighting</h3>
+            <p>I add three terms. Ambient supplies a constant base light, which appears as an even gray in the isolated render. Diffuse follows the alignment of the surface normal and the direction to the light, revealing the shape of the folds. Specular compares the normal with the halfway vector between the light and camera directions. Raising that alignment to the shininess exponent of 32 concentrates the highlights. The diffuse and specular terms also fall off with the inverse squared distance to the light.</p>
+            <div class="figure-grid cols-2 lighting-grid">
+              <figure>
+                <a class="figure-media shader-cloth" href="assets/part5/Ambient%20only.png"><img src="assets/part5/Ambient%20only.png" alt="Cloth silhouette filled with uniform dark gray under ambient-only shading" width="1016" height="789" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Ambient only</strong><span>The entire cloth receives the same base light.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media shader-cloth" href="assets/part5/Diffuse%20only.png"><img src="assets/part5/Diffuse%20only.png" alt="Gray cloth with a soft light gradient along its cap and folds" width="1015" height="784" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Diffuse only</strong><span>Surfaces facing the light brighten.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media shader-cloth" href="assets/part5/Specular%20only.png"><img src="assets/part5/Specular%20only.png" alt="Mostly black cloth with a few bright highlights near its top" width="1012" height="792" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Specular only</strong><span>Bright highlights pick out a few folds.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media shader-cloth" href="assets/part5/Complete%20Blinn-Phong.png"><img src="assets/part5/Complete%20Blinn-Phong.png" alt="Lit gray cloth with soft gradients and sharp white highlights" width="1013" height="786" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Complete Blinn–Phong</strong><span>Base light, diffuse shading, and highlights combine.</span></figcaption>
+              </figure>
+            </div>
+            <h3 class="print-page">Texture mapping</h3>
+            <p>I tested four custom images by swapping <code>textures/texture_1.png</code>. The fragment shader samples each image at the interpolated UV coordinates and uses that sample as the output color. The coordinates stay attached to the mesh, so the patterns bend with the folds as the cloth drapes.</p>
+            <div class="figure-grid cols-2 texture-grid">
+              <figure>
+                <a class="figure-media shader-cloth" href="assets/part5/custom1.png"><img src="assets/part5/custom1.png" alt="Draped cloth with a dense blue-and-white woven texture" width="1013" height="782" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Blue weave</strong><span>Alternating threads follow the hanging folds.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media shader-cloth" href="assets/part5/custom2.png"><img src="assets/part5/custom2.png" alt="Draped cloth with a tight blue weave" width="1013" height="785" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Tight weave</strong><span>A fine grain covers the same draped shape.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media shader-cloth" href="assets/part5/custom3.png"><img src="assets/part5/custom3.png" alt="Draped cloth with a red-and-white gingham pattern" width="1011" height="787" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Red gingham</strong><span>The square checks bend around the folds.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media shader-cloth" href="assets/part5/custom4.png"><img src="assets/part5/custom4.png" alt="Cloth draped over a sphere with a repeating pattern of blue and white arcs" width="1008" height="781" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Blue-and-white waves</strong></figcaption>
+              </figure>
+            </div>
+            <h3>Bump and displacement mapping</h3>
+            <p>I used the same custom wave image as the height map for both shaders, replacing the starter image in <code>texture_2.png</code>. The bump shader estimates the height change between neighboring texels and uses the tangent, bitangent, and normal basis to perturb each fragment’s lighting normal. The wave pattern looks embossed while the mesh keeps its original outline. Displacement also moves each vertex along its normal by the sampled height, so the pattern can affect the silhouette.</p>
+            <div class="figure-grid cols-2">
+              <figure>
+                <a class="figure-media shader-cloth" href="assets/part5/bump.png"><img src="assets/part5/bump.png" alt="Gray draped cloth with waves picked out by raised-looking highlights and shadows" width="1010" height="787" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Bump mapping on cloth</strong><span>Light and dark ridges follow the custom wave pattern across the folds.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media shader-cloth" href="assets/part5/Displacement.png"><img src="assets/part5/Displacement.png" alt="Gray draped cloth with displaced wave ridges and an irregular edge" width="1016" height="785" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Displacement on cloth</strong><span>The wave ridges change the outline of the drape.</span></figcaption>
+              </figure>
+            </div>
+            <h3 class="print-page">Sphere mesh resolution</h3>
+            <p>With <code>-o 16 -a 16</code>, the bump shader already shows the fine arcs because it shades per fragment. The coarse displacement mesh has too few vertices to trace many of those arcs in geometry. With <code>-o 128 -a 128</code>, the bump-mapped sphere gains a smoother base outline and its lighting pattern looks similar. The displaced sphere has enough vertices to show small raised edges along its outline.</p>
+            <div class="figure-grid cols-2">
+              <figure>
+                <a class="figure-media shader-sphere" href="assets/part5/bump16_16.png"><img src="assets/part5/bump16_16.png" alt="Coarse bump-mapped sphere with bright and dark engraved-looking waves" width="1012" height="782" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Bump · 16 × 16</strong><span>The full wave pattern appears on the coarsely tessellated sphere.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media shader-sphere" href="assets/part5/displacement16_16.png"><img src="assets/part5/displacement16_16.png" alt="Coarse displaced sphere with wave shading inside a slightly uneven outline" width="1009" height="772" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Displacement · 16 × 16</strong><span>Sparse vertices produce a coarse geometric approximation of the relief.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media shader-sphere" href="assets/part5/bump128_128.png"><img src="assets/part5/bump128_128.png" alt="Fine bump-mapped sphere with a smooth circular edge around the wave pattern" width="1012" height="789" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Bump · 128 × 128</strong><span>The base sphere looks smoother while the wave detail stays similar.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media shader-sphere" href="assets/part5/displacement128_128.png"><img src="assets/part5/displacement128_128.png" alt="Finely tessellated displaced sphere with subtle raised ridges along the edge" width="1014" height="782" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Displacement · 128 × 128</strong><span>The rounded outline picks up small ridges from the displaced vertices.</span></figcaption>
+              </figure>
+            </div>
+            <h3 class="print-page">Environment-mapped reflections</h3>
+            <p>I compute the direction from each fragment to the camera, reverse it to get the incident direction, and reflect it about the surface normal. I use that reflection direction to sample the environment cubemap. The cubemap supplies the reflected color directly. On cloth, adjacent folds face different directions and pull the scene into strips. On the sphere, the smoothly changing normals wrap the sky and horizon around the surface.</p>
+            <div class="figure-grid cols-3 reflection-grid">
+              <figure>
+                <a class="figure-media" href="assets/part5/mirror_cloth.png"><img src="assets/part5/mirror_cloth.png" alt="A flat cloth sheet reflecting blue sky and the dark supports of a bridge" width="1904" height="1055" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Mirror on flat cloth</strong><span>The reflected structure spans the sheet.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media shader-cloth" href="assets/part5/mirror_cloth%20on%20sphere.png"><img src="assets/part5/mirror_cloth%20on%20sphere.png" alt="Mirror-shaded draped cloth reflecting strips of blue sky and the surrounding structure" width="1010" height="786" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Mirror on draped cloth</strong><span>The environment stretches along the vertical folds.</span></figcaption>
+              </figure>
+              <figure>
+                <a class="figure-media shader-sphere" href="assets/part5/mirror_sphere.png"><img src="assets/part5/mirror_sphere.png" alt="Mirror sphere showing blue sky, a horizon, and a dark tower reflected across its center" width="1009" height="786" loading="lazy" decoding="async"></a>
+                <figcaption><strong>Mirror on sphere</strong><span>The horizon and tower curve around the reflective surface.</span></figcaption>
+              </figure>
+            </div>
+          </div>
+        </section>
+        <p class="acknowledgment">The webpage layout was built with the help of an AI assistant.</p>
+      </article>
+    </div>
+  </main>
 
-		<p>Here is an example 2x2 gridlike structure using an HTML table. Each <b>tr</b> is a row and each <b>td</b> is a column in that row. You might find this useful for framing and showing your result images in an organized fashion.</p>
-		<div style="display: flex; flex-direction: column; align-items: center;">
-			<table style="width: 100%; text-align: center; border-collapse: collapse;">
-			  <tr>
-				<td style="text-align: center;">
-				  <img src="assets/clothsim.png" width="400px"/>
-				  <figcaption>Caption goes here.</figcaption>
-				</td>
-				<td style="text-align: center;">
-				  <img src="assets/clothsim.png" width="400px"/>
-				  <figcaption>Caption goes here.</figcaption>
-				</td>
-			  </tr>
-			  <tr>
-				<td style="text-align: center;">
-				  <img src="assets/clothsim.png" width="400px"/>
-				  <figcaption>Caption goes here.</figcaption>
-				</td>
-				<td style="text-align: center;">
-				  <img src="assets/clothsim.png" width="400px"/>
-				  <figcaption>Caption goes here.</figcaption>
-				</td>
-			  </tr>
-			</table>
-		</div>
-
-		<h2>Part 2: Simulation via numerical integration</h2>
-		Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.
-
-		<h2>Part 3: Handling collisions with other objects</h2>
-		Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.
-
-		<h2>Part 4: Handling self-collisions</h2>
-		Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.
-
-		<h2>Part 5: Shaders</h2>
-		Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.
-
-		<h2>(Optional) Part 6: Extra Credit - Additional cloth simulation features!</h2>
-		Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.
-		
-		<h2>Additional Notes (please remove)</h2>
-		<ul>
-			<li>You can also add code if you'd like as so: <code>code code code</code></li>
-			<li>If you'd like to add math equations, 
-				<ul>
-					<li>You can write inline equations like so: \( a^2 + b^2 = c^2 \)</li>
-					<li>You can write display equations like so: \[ a^2 + b^2 = c^2 \]</li>
-				</ul>
-			</li>
-		</ul>
-		</div>
-	</body>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>Ian Yang <span aria-hidden="true">·</span> UC Berkeley CS 184</span>
+      <nav aria-label="Footer links">
+        <a href="https://cs184.eecs.berkeley.edu/fa26/hw/hw4/deliverables/">Assignment deliverables <span aria-hidden="true">↗</span></a>
+        <a href="#top">Back to top <span aria-hidden="true">↑</span></a>
+      </nav>
+    </div>
+  </footer>
+</body>
 </html>
